@@ -139,6 +139,41 @@
     resize: vertical;
     min-height: 3.2em;
   }
+  .value-label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .unit-toggle {
+    display: inline-flex;
+    border: 1px solid var(--color-border, #dde2e6);
+    border-radius: 999px;
+    overflow: hidden;
+    flex: 0 0 auto;
+  }
+  .unit-toggle button {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 0.85rem;
+    font-weight: 600;
+    min-width: 48px;
+    min-height: 32px;
+    padding: 4px 12px;
+    cursor: pointer;
+  }
+  .unit-toggle button.active {
+    background: var(--color-accent, #0072B2);
+    color: var(--color-accent-contrast, #fff);
+  }
+  .value-conversion {
+    margin: 6px 0 0;
+    font-size: 0.85rem;
+    color: var(--color-muted, #666);
+  }
   .unit-hint {
     font-size: 0.8rem;
     color: var(--color-muted);
@@ -271,8 +306,15 @@
           <input type="date" id="date-input" name="date" required>
         </div>
         <div>
-          <label for="value-input">水温<span class="unit-hint">(°C)</span></label>
+          <div class="value-label-row">
+            <label for="value-input">水温<span class="unit-hint" id="value-unit-label">(°C)</span></label>
+            <div class="unit-toggle" id="unit-toggle" role="group" aria-label="入力単位">
+              <button type="button" data-unit="C" aria-pressed="true" class="active">°C</button>
+              <button type="button" data-unit="F" aria-pressed="false">°F</button>
+            </div>
+          </div>
           <input type="number" id="value-input" name="value" min="-5" max="45" step="0.1" inputmode="decimal" required>
+          <p id="value-conversion" class="value-conversion" aria-live="polite" hidden></p>
         </div>
         <div>
           <label for="note-input">備考<span class="unit-hint">(任意)</span></label>
