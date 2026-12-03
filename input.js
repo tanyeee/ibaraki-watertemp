@@ -4,16 +4,34 @@ var TapwaterRegistration = (function () {
   var OWNER = 'tanyeee';
   var ISSUES_PATH = '/repos/tanyeee/ibaraki-watertemp/issues';
 
-  function buildRecord(date, valueText, note) {
+  // 入力単位ごとの受付範囲(どちらも摂氏 −5〜45°C に相当)。
+  var UNIT_RANGES = { C: { min: -5, max: 45 }, F: { min: 23, max: 113 } };
+
+  // 華氏を摂氏に換算し、記録と同じ小数1桁に丸める。
+  function fahrenheitToCelsius(value) {
+    return Math.round((value - 32) * 5 / 9 * 10) / 10;
+  }
+
+  function celsiusToFahrenheit(value) {
+    return Math.round((value * 9 / 5 + 32) * 10) / 10;
+  }
+
+  // 記録・グラフは常に摂氏。華氏で入力された値は換算してから登録する。
+  function buildRecord(date, valueText, note, unit) {
+    var inputUnit = unit === 'F' ? 'F' : 'C';
     var parsed = new Date(date + 'T00:00:00Z');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(parsed.getTime()) ||
         parsed.toISOString().slice(0, 10) !== date) {
       throw new Error('有効な日付を入力してください。');
     }
-    var value = Number(valueText);
-    if (!String(valueText).trim() || !Number.isFinite(value) || value < -5 || value > 45) {
-      throw new Error('水温は−5〜45°Cの範囲で入力してください。');
+    var range = UNIT_RANGES[inputUnit];
+    var raw = Number(valueText);
+    if (!String(valueText).trim() || !Number.isFinite(raw) || raw < range.min || raw > range.max) {
+      throw new Error(inputUnit === 'F'
+        ? '水温は23〜113°Fの範囲で入力してください。'
+        : '水温は−5〜45°Cの範囲で入力してください。');
     }
+    var value = inputUnit === 'F' ? fahrenheitToCelsius(raw) : raw;
     // 自動処理はnote:の1行を読むため、複数行の備考も1行へまとめる。
     var text = String(note || '').trim().replace(/\s+/g, ' ');
     if (text.length > 1000) throw new Error('備考は1000文字以内で入力してください。');
@@ -80,7 +98,11 @@ var TapwaterRegistration = (function () {
     return issue.number;
   }
 
-  return { buildRecord: buildRecord, verifyOwner: verifyOwner, register: register };
+  return {
+    buildRecord: buildRecord, verifyOwner: verifyOwner, register: register,
+    fahrenheitToCelsius: fahrenheitToCelsius, celsiusToFahrenheit: celsiusToFahrenheit,
+    UNIT_RANGES: UNIT_RANGES
+  };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = TapwaterRegistration;
@@ -90,6 +112,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = TapwaterRe
   if (typeof document === 'undefined') return;
   var TOKEN_KEY = 'tapwater_github_token_v1';
   var VALUE_KEY = 'tapwater_last_value';
+  var UNIT_KEY = 'tapwater_input_unit';
   var token = '';
   var busy = false;
   var lastAccepted = null;
@@ -106,11 +129,66 @@ if (typeof module !== 'undefined' && module.exports) module.exports = TapwaterRe
   var noteInput = document.getElementById('note-input');
   var submit = document.getElementById('register-button');
 
+  var unitButtons = document.querySelectorAll('#unit-toggle button[data-unit]');
+  var unitLabel = document.getElementById('value-unit-label');
+  var conversion = document.getElementById('value-conversion');
+  var unit = 'C';
+  var lastValue = null;
+
   try {
     token = window.localStorage.getItem(TOKEN_KEY) || '';
-    var lastValue = window.localStorage.getItem(VALUE_KEY);
-    if (lastValue) valueInput.placeholder = '前回: ' + lastValue + '°C';
+    lastValue = window.localStorage.getItem(VALUE_KEY);
+    if (window.localStorage.getItem(UNIT_KEY) === 'F') unit = 'F';
   } catch (err) { /* 保存不可でも設定したトークンをこの画面内で使える */ }
+
+  // 入力欄の単位表示・受付範囲・前回値・換算表示を、選択中の単位に合わせる。
+  function applyUnit() {
+    var range = TapwaterRegistration.UNIT_RANGES[unit];
+    valueInput.min = String(range.min);
+    valueInput.max = String(range.max);
+    unitLabel.textContent = unit === 'F' ? '(°F)' : '(°C)';
+    unitButtons.forEach(function (button) {
+      var active = button.dataset.unit === unit;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+    if (lastValue) {
+      valueInput.placeholder = unit === 'F'
+        ? '前回: ' + TapwaterRegistration.celsiusToFahrenheit(Number(lastValue)).toFixed(1) + '°F(' + lastValue + '°C)'
+        : '前回: ' + lastValue + '°C';
+    }
+    updateConversion();
+  }
+
+  // 華氏入力中は、登録される摂氏の値を入力欄の下に表示する。
+  function updateConversion() {
+    var raw = Number(valueInput.value);
+    if (unit !== 'F' || !String(valueInput.value).trim() || !Number.isFinite(raw)) {
+      conversion.hidden = true;
+      conversion.textContent = '';
+      return;
+    }
+    conversion.hidden = false;
+    conversion.textContent = '= ' + TapwaterRegistration.fahrenheitToCelsius(raw).toFixed(1) + '°C として記録します';
+  }
+
+  unitButtons.forEach(function (button) {
+    button.addEventListener('click', function () {
+      if (busy || button.dataset.unit === unit) return;
+      // 入力済みの値は新しい単位に換算して残す。
+      var raw = Number(valueInput.value);
+      if (String(valueInput.value).trim() && Number.isFinite(raw)) {
+        valueInput.value = (button.dataset.unit === 'F'
+          ? TapwaterRegistration.celsiusToFahrenheit(raw)
+          : TapwaterRegistration.fahrenheitToCelsius(raw)).toFixed(1);
+      }
+      unit = button.dataset.unit;
+      try { window.localStorage.setItem(UNIT_KEY, unit); } catch (err) { /* 任意保存 */ }
+      applyUnit();
+    });
+  });
+  valueInput.addEventListener('input', updateConversion);
+  applyUnit();
   dateInput.value = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
   settings.open = !token;
   updateTokenState();
@@ -191,14 +269,15 @@ if (typeof module !== 'undefined' && module.exports) module.exports = TapwaterRe
       return;
     }
     var record;
-    try { record = TapwaterRegistration.buildRecord(dateInput.value, valueInput.value, noteInput.value); }
+    try { record = TapwaterRegistration.buildRecord(dateInput.value, valueInput.value, noteInput.value, unit); }
     catch (err) { message(status, err.message, true); return; }
     var signature = JSON.stringify(record);
     if (lastAccepted && lastAccepted.signature === signature) {
       accepted(lastAccepted.number, true);
       return;
     }
-    var submittedValue = Number(valueInput.value).toFixed(1);
+    // 前回値は記録と同じ摂氏で保存する(タイトル末尾の数値)。
+    var submittedValue = record.title.split(' ').pop();
     setBusy(true);
     submit.textContent = '送信中…';
     message(status, 'GitHubへ送信しています…');

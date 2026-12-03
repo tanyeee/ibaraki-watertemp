@@ -11,6 +11,16 @@ async function run() {
   ['', 'Infinity', '46', '-6'].forEach(function (value) {
     assert.throws(function () { registration.buildRecord('2026-11-04', value, ''); }, /水温/);
   });
+  // 華氏入力は摂氏(小数1桁)に換算して記録する。単位省略時は従来どおり摂氏。
+  assert.deepEqual(registration.buildRecord('2026-12-03', '64.8', '', 'F'),
+    { title: 'temp: 2026-12-03 18.2', body: '' });
+  assert.equal(registration.buildRecord('2026-12-03', '32', '', 'F').title, 'temp: 2026-12-03 0.0');
+  assert.equal(registration.buildRecord('2026-12-03', '18.2', '', 'C').title, 'temp: 2026-12-03 18.2');
+  ['22.9', '113.1', ''].forEach(function (value) {
+    assert.throws(function () { registration.buildRecord('2026-12-03', value, '', 'F'); }, /°F/);
+  });
+  assert.equal(registration.fahrenheitToCelsius(212), 100);
+  assert.equal(registration.celsiusToFahrenheit(18.2), 64.8);
   var calls = [];
   global.fetch = async function (url, options) {
     calls.push({ url: url, options: options });
